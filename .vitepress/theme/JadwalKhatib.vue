@@ -1,8 +1,11 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { CalendarDays, User, Archive, Megaphone } from 'lucide-vue-next'
-
-const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQVpTzZUDk9wpJi-AeS_iVKZsZr_xOWhD-1kft0DRegMjS94PuDhfszzI7o5Deo2UJJJDyt7tG8WbHr/pub?gid=0&single=true&output=csv'
+import { CalendarDays, Archive, Megaphone } from 'lucide-vue-next'
+import {
+  ambilJadwalTahunBerjalan,
+  jumatTerdekat as hitungJumatTerdekat,
+  formatTanggal as fmtTanggal,
+} from './jumatData.js'
 
 const data = ref([])
 const loading = ref(true)
@@ -10,9 +13,10 @@ const error = ref(false)
 
 onMounted(async () => {
   try {
-    const res = await fetch(CSV_URL)
-    const text = await res.text()
-    data.value = parseCSV(text)
+    const { jadwal } = await ambilJadwalTahunBerjalan()
+    const hariIni = new Date()
+    hariIni.setHours(0, 0, 0, 0)
+    data.value = jadwal.map(r => ({ ...r, sudah_lewat: r.tanggal < hariIni }))
   } catch {
     error.value = true
   } finally {
@@ -20,44 +24,7 @@ onMounted(async () => {
   }
 })
 
-function parseCSV(text) {
-  const lines = text.trim().split('\n')
-  const headers = lines[0].split(',').map(h => h.trim().replace(/"/g, '').toLowerCase())
-  const sekarang = new Date(); sekarang.setHours(0,0,0,0)
-
-  return lines.slice(1).map(line => {
-    const cols = []
-    let current = ''
-    let inQuote = false
-    for (const ch of line) {
-      if (ch === '"') { inQuote = !inQuote }
-      else if (ch === ',' && !inQuote) { cols.push(current.trim()); current = '' }
-      else { current += ch }
-    }
-    cols.push(current.trim())
-
-    const row = {}
-    headers.forEach((h, i) => { row[h] = (cols[i] ?? '').replace(/"/g, '') })
-
-    const t = new Date(row.tanggal); t.setHours(0,0,0,0)
-    row.sudah_lewat = t < sekarang
-    return row
-  })
-  .filter(r => r.tanggal)
-  .sort((a, b) => new Date(a.tanggal) - new Date(b.tanggal))
-}
-
-// Cari Jum'at terdekat
-function getJumatTerdekat() {
-  const d = new Date()
-  const selisih = (5 - d.getDay() + 7) % 7
-  const jumat = new Date(d)
-  jumat.setDate(d.getDate() + selisih)
-  jumat.setHours(0,0,0,0)
-  return jumat
-}
-
-const jumatTerdekat = getJumatTerdekat()
+const jumatTerdekat = hitungJumatTerdekat()
 
 const mendatang = computed(() => data.value.filter(r => !r.sudah_lewat))
 const lewat     = computed(() => [...data.value.filter(r => r.sudah_lewat)].reverse())
@@ -65,19 +32,26 @@ const lewat     = computed(() => [...data.value.filter(r => r.sudah_lewat)].reve
 const khatibIni = computed(() => {
   const next = mendatang.value[0]
   if (!next || !next.khatib) return null
-  const t = new Date(next.tanggal); t.setHours(0,0,0,0)
-  return t.getTime() === jumatTerdekat.getTime() ? next : null
+  return next.tanggal.getTime() === jumatTerdekat.getTime() ? next : null
 })
 
-function isJumatIni(str) {
-  const t = new Date(str); t.setHours(0,0,0,0)
-  return t.getTime() === jumatTerdekat.getTime()
+function isJumatIni(r) {
+  return r.tanggal.getTime() === jumatTerdekat.getTime()
 }
 
-function formatTanggal(str) {
-  return new Date(str).toLocaleDateString('id-ID', {
-    day: 'numeric', month: 'long', year: 'numeric'
-  })
+// Sheet takmir tidak punya kolom Tema. Kolomnya disembunyikan kalau semua
+// baris kosong, daripada menampilkan satu kolom penuh berisi tanda "-".
+const adaTema = computed(() => data.value.some(r => r.tema))
+
+// Tahun jadwal yang sedang tampil, mengikuti tab tahun di sheet.
+const tahunJadwal = computed(() => {
+  const pertama = mendatang.value[0] ?? lewat.value[0]
+  return pertama ? pertama.tanggal.getFullYear() : null
+})
+
+// Menerima objek Date langsung (bukan baris), sesuai isi template.
+function formatTanggal(tanggal) {
+  return fmtTanggal(tanggal)
 }
 </script>
 
@@ -125,7 +99,7 @@ function formatTanggal(str) {
       <!-- Mendatang -->
       <h3 class="jk-section-title">
         <CalendarDays :size="17" />
-        Jadwal Mendatang
+        Jadwal Mendatang<span v-if="tahunJadwal" class="jk-section-tahun">{{ tahunJadwal }}</span>
       </h3>
 
       <div v-if="mendatang.length === 0" class="jk-empty-small">
@@ -140,22 +114,22 @@ function formatTanggal(str) {
               <th>Khatib</th>
               <th>Imam</th>
               <th>Muadzin</th>
-              <th>Tema</th>
+              <th v-if="adaTema">Tema</th>
             </tr>
           </thead>
           <tbody>
             <tr
               v-for="(k, i) in mendatang" :key="i"
-              :class="{ 'jk-row--ini': isJumatIni(k.tanggal) }"
+              :class="{ 'jk-row--ini': isJumatIni(k) }"
             >
               <td class="jk-td-tanggal">
                 {{ formatTanggal(k.tanggal) }}
-                <span v-if="isJumatIni(k.tanggal)" class="jk-badge-ini">Jum'at Ini</span>
+                <span v-if="isJumatIni(k)" class="jk-badge-ini">Jum'at Ini</span>
               </td>
               <td class="jk-td-khatib">{{ k.khatib || '-' }}</td>
               <td class="jk-td-imam">{{ k.imam || '-' }}</td>
               <td class="jk-td-muadzin">{{ k.muadzin || '-' }}</td>
-              <td class="jk-td-tema">{{ k.tema || '-' }}</td>
+              <td v-if="adaTema" class="jk-td-tema">{{ k.tema || '-' }}</td>
             </tr>
           </tbody>
         </table>
@@ -175,7 +149,7 @@ function formatTanggal(str) {
                 <th>Khatib</th>
                 <th>Imam</th>
                 <th>Muadzin</th>
-                <th>Tema</th>
+                <th v-if="adaTema">Tema</th>
               </tr>
             </thead>
             <tbody>
@@ -184,7 +158,7 @@ function formatTanggal(str) {
                 <td class="jk-td-khatib">{{ k.khatib || '-' }}</td>
                 <td class="jk-td-imam">{{ k.imam || '-' }}</td>
                 <td class="jk-td-muadzin">{{ k.muadzin || '-' }}</td>
-                <td class="jk-td-tema">{{ k.tema || '-' }}</td>
+                <td v-if="adaTema" class="jk-td-tema">{{ k.tema || '-' }}</td>
               </tr>
             </tbody>
           </table>
@@ -295,6 +269,18 @@ function formatTanggal(str) {
 
 .jk-section-title svg {
   color: var(--teal-600);
+}
+
+/* Tahun jadwal yang sedang tampil, mengikuti tab tahun di sheet */
+.jk-section-tahun {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--vp-c-text-2);
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 99px;
+  padding: 1px 8px;
+  margin-left: 2px;
 }
 
 /* Table */

@@ -115,8 +115,19 @@ async function hitungBatas() {
   const total = wilayahTerisi.value.length
   if (!total) { batasTampil.value = 0; return }
 
-  const grid = akar.querySelector('.sw-grid')
   const footer = akar.querySelector('.sw-foot')
+  if (!footer) return
+
+  // .sw-grid hidup di dalam section ber-v-if="tabelTampil.length". Saat
+  // batasTampil masih 0 (panggilan pertama) section itu belum ada di DOM,
+  // jadi grid null — render satu baris dulu baru ukur.
+  let grid = akar.querySelector('.sw-grid')
+  if (!grid) {
+    batasTampil.value = 1
+    await nextTick()
+    grid = akar.querySelector('.sw-grid')
+    if (!grid) return
+  }
 
   /** Jarak kosong dari isi tabel (termasuk baris sisa) ke atas footer. */
   const jarak = () => {

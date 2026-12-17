@@ -95,6 +95,7 @@ export default defineConfig({
           { text: 'Pengurus', link: '/tentang/pengurus' },
           // { text: 'Fasilitas', link: '/tentang/fasilitas' },
           { text: 'Jadwal Imam', link: '/jadwal-imam' },
+          { text: 'Jadwal Petugas Sholat Jum\'at', link: '/jadwal-petugas-jumat' },
           { text: 'Galeri', link: '/galeri/' },
           { text: 'Kontak', link: '/tentang/kontak' },
         ]
@@ -133,6 +134,16 @@ export default defineConfig({
           text: 'Jadwal Imam',
           items: [
             { text: 'Jadwal Imam Harian', link: '/jadwal-imam' },
+            { text: 'Jadwal Petugas Sholat Jum\'at', link: '/jadwal-petugas-jumat' },
+          ]
+        }
+      ],
+      '/jadwal-petugas-jumat': [
+        {
+          text: 'Jadwal Imam',
+          items: [
+            { text: 'Jadwal Imam Harian', link: '/jadwal-imam' },
+            { text: 'Jadwal Petugas Sholat Jum\'at', link: '/jadwal-petugas-jumat' },
           ]
         }
       ],
